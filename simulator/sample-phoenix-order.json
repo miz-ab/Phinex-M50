@@ -1,0 +1,22 @@
+{
+  "visitInfo": {
+    "uuid": "SIM-PHOENIX-ORDER-001",
+    "webSampleId": "SIM-ACC-001",
+    "webUrgencyCategory": "Routine"
+  },
+  "patientInfo": {
+    "webPatientId": "SIM-PAT-001",
+    "webFirstName": "TEST",
+    "webLastName": "PATIENT",
+    "webAgeOrDateOfBirth": "19900101",
+    "webSex": "MALE"
+  },
+  "panelArray": [
+    {
+      "test_id": "REPLACE-WITH-VERIFIED-CMS-TEST-ID",
+      "webPanelName": "Verified Phoenix microbiology panel",
+      "webSampleId": "SIM-ACC-001",
+      "phlebotomyCollectedAt": "2026-12-14 09:00:00"
+    }
+  ]
+}

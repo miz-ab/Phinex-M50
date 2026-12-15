@@ -1,0 +1,21 @@
+{
+  "orderId": "CMS-ORDER-DEMO-001",
+  "accession": "DEMO-0001",
+  "isolate": 1,
+  "patient": {
+    "patientId": "DEMO-PAT-001",
+    "lastName": "Example",
+    "firstName": "Patient",
+    "birthDate": "1990-01-01",
+    "sexCode": "M"
+  },
+  "collectedAt": "2026-12-11T09:00:00",
+  "specimenType": "BLOOD",
+  "tests": [
+    {
+      "testCode": "NMICID4",
+      "consumableSequence": "123456789012",
+      "priority": "R"
+    }
+  ]
+}

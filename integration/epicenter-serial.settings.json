@@ -1,0 +1,48 @@
+{
+  "status": "prepared-only-not-installed-or-connected",
+  "instrument": "BD Phoenix M50",
+  "lisPeer": "BD EpiCenter",
+  "mirth": {
+    "version": "4.5.2",
+    "installDirectory": "C:\\Program Files\\Mirth Connect",
+    "serialExtensionFound": false,
+    "astmExtensionFound": false
+  },
+  "serial": {
+    "epicenterPortShownInPhoto": "COM1",
+    "localPort": null,
+    "localPortNamesDetected": ["COM3", "COM4"],
+    "localPortDevices": {
+      "COM3": "Bluetooth modem (BthModem0)",
+      "COM4": "Bluetooth modem (BthModem1)"
+    },
+    "physicalRs232PortDetected": false,
+    "baudRate": 9600,
+    "dataBits": 8,
+    "parity": "NONE",
+    "stopBits": 1,
+    "flowControl": null,
+    "note": "Choose the physical RS232 adapter port; local port number need not match EpiCenter COM1. Verify cable pinout and flow-control requirements."
+  },
+  "astm": {
+    "physicalProtocol": "ASTM E1381",
+    "logicalProtocol": "ASTM E1394",
+    "confirmSavedEpicenterProtocol": true,
+    "packedFrames": true,
+    "fieldDelimiter": "|",
+    "repeatDelimiter": "\\",
+    "componentDelimiter": "^",
+    "escapeDelimiter": "&",
+    "recordTerminator": "CR"
+  },
+  "epicenterOptionsObserved": {
+    "lisEnabled": true,
+    "unsolicitedUpload": true,
+    "lisQueriesEnabled": true,
+    "autoUploadIsolateResults": "Never"
+  },
+  "cms": {
+    "resultsUrl": null,
+    "authentication": "not-configured"
+  }
+}

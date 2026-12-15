@@ -1,0 +1,13 @@
+/target/
+/data/
+/logs/
+/simulator/data/
+/simulator/panel-codes.local.json
+/.m2/
+/.idea/
+*.iml
+*.log
+/.env
+/application-local.yml
+/application-local.properties
+/manual-tools/.pdfbox.cache

@@ -1,0 +1,12 @@
+{
+  "panels": [
+    {
+      "cmsTestId": "SIM-IDAST-DEMO",
+      "instrument": "BD_PHOENIX_M50",
+      "testCode": "NMICID4",
+      "specimenType": "BLOOD",
+      "testOnly": true,
+      "verified": false
+    }
+  ]
+}

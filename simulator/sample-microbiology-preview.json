@@ -1,0 +1,27 @@
+{
+  "visitInfo": {
+    "uuid": "SIM-IDAST-PREVIEW-001",
+    "webSampleId": "SIM-ACC-001",
+    "webUrgencyCategory": "Routine",
+    "webIsUrgentOrder": "0"
+  },
+  "patientInfo": {
+    "webPatientId": "SIM-PAT-001",
+    "webFirstName": "TEST",
+    "webLastName": "PATIENT",
+    "webAgeOrDateOfBirth": "19900101",
+    "webSex": "MALE",
+    "webSampleId": "SIM-ACC-001"
+  },
+  "panelArray": [
+    {
+      "test_id": "SIM-IDAST-DEMO",
+      "webPanelName": "Phoenix ID/AST demonstration panel",
+      "webPanelShortName": "IDAST-DEMO",
+      "webDepartment": "MICROBIOLOGY",
+      "webSampleId": "SIM-ACC-001",
+      "webStat": "0",
+      "phlebotomyCollectedAt": "2026-12-14 09:00:00"
+    }
+  ]
+}
