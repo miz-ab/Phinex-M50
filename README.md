@@ -106,7 +106,7 @@ See [HTTP contracts and examples](docs/http-api.md) and [examples/order.json](ex
 
 For the complete queue, serial ACK, result parsing, and CMS delivery path, see [order and result flow](docs/flow-walkthrough.md).
 
-Received ASTM messages also populate [relational patient/order/result tables](docs/relational-astm.md) in MySQL, linked by message ID and parent row IDs.
+Received ASTM messages also populate [relational patient/order/result tables](docs/relational-astm.md) in MySQL, linked by message ID and parent row IDs. New CMS HTTP payloads read their mapped patient, order, and result values from these tables.
 
 To test with the CMS `SampleOrder.json` format, use the [separate portal simulator API](simulator/README.md). It requires verified Phoenix test-code mappings before forwarding an order.
 

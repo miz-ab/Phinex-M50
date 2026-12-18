@@ -52,6 +52,8 @@ Values must be printable ASCII without `|`, `\`, `^`, `&` or control characters.
 
 Configure a Mirth HTTP Listener with JSON inbound data, Plain Body, and a URL such as `http://127.0.0.1:8090/instrument/results/`. Set the application's `RESULTS_URL` to that exact URL. That listener is independent of Mirth administration ports 8080/8443. If sending directly to CMS, set its endpoint instead.
 
+The middleware **posts** to `RESULTS_URL`; it does not expose a POST endpoint for the CMS to pull instrument results. The mapped `message.patients[].orders[].results[]` hierarchy is read from `astm_patient`, `astm_order`, and `astm_result` (with comments and queries from their own tables). Header fields and the original record list come from the retained parsed JSON; `rawAstm` comes from the retained raw inbox message. The exact outgoing body is saved in `delivery_job.payload_json` before each first HTTP attempt and reused for retries.
+
 The application posts a **ResultEnvelope**:
 
 ```json

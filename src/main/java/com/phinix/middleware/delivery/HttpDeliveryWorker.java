@@ -6,6 +6,7 @@ import com.phinix.middleware.audit.MessageAuditEvent.Stage;
 import com.phinix.middleware.queue.QueueModels.*;
 import com.phinix.middleware.queue.QueueStore;
 import com.phinix.middleware.results.ResultMessage;
+import com.phinix.middleware.results.RelationalResultReader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -26,8 +27,11 @@ public class HttpDeliveryWorker {
     private final JsonMapper json;
     private final HttpClient client;
     private final MessageAuditLogger audit;
-    public HttpDeliveryWorker(QueueStore store, MiddlewareProperties properties, JsonMapper json, MessageAuditLogger audit) {
+    private final RelationalResultReader relational;
+    public HttpDeliveryWorker(QueueStore store, MiddlewareProperties properties, JsonMapper json,
+                              MessageAuditLogger audit, RelationalResultReader relational) {
         this.store = store; this.properties = properties; this.json = json; this.audit = audit;
+        this.relational = relational;
         client = HttpClient.newBuilder().connectTimeout(properties.delivery().connectTimeout())
                 .followRedirects(HttpClient.Redirect.NEVER).build();
     }
@@ -41,10 +45,12 @@ public class HttpDeliveryWorker {
         String payload = null;
         try {
             Inbox incoming = store.inbox(UUID.fromString(job.messageId()));
-            ResultMessage parsed = json.readValue(incoming.parsedJson(), ResultMessage.class);
             String kind = incoming.kind();
-            payload = store.httpPayload(job.id()).orElseGet(() -> json.writeValueAsString(new ResultEnvelope(1, incoming.id(), incoming.instrumentId(), kind,
-                    incoming.receivedAt(), properties.sourceZone().getId(), parsed, incoming.rawAstm())));
+            payload = store.httpPayload(job.id()).orElseGet(() -> {
+                ResultMessage mapped = relational.read(incoming);
+                return json.writeValueAsString(new ResultEnvelope(1, incoming.id(), incoming.instrumentId(), kind,
+                        incoming.receivedAt(), properties.sourceZone().getId(), mapped, incoming.rawAstm()));
+            });
             // Keep the exact outgoing body even if the process stops during the network call.
             store.prepareHttpPayload(job, payload);
             String url = "QUERY".equals(kind) && !blank(properties.delivery().queriesUrl())
@@ -70,9 +76,9 @@ public class HttpDeliveryWorker {
         } catch (IOException network) {
             audit.job(Stage.HTTP_SEND_FAILED, job, Map.of("error", "HTTP connection/timeout failure", "exceptionType", network.getClass().getSimpleName()));
             store.fail(job, false, "HTTP connection/timeout failure; retry uses the same eventId", payload);
-        } catch (IllegalArgumentException configuration) {
-            audit.job(Stage.HTTP_SEND_FAILED, job, Map.of("error", "HTTP configuration or JSON serialization error"));
-            store.fail(job, true, "HTTP configuration or JSON serialization error", payload);
+        } catch (IllegalArgumentException | IllegalStateException configuration) {
+            audit.job(Stage.HTTP_SEND_FAILED, job, Map.of("error", "HTTP payload configuration or relational data error"));
+            store.fail(job, true, "HTTP payload configuration or relational data error", payload);
         }
     }
     private static boolean blank(String value) { return value == null || value.isBlank(); }

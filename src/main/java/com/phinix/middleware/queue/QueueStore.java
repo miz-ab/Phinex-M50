@@ -173,15 +173,17 @@ public class QueueStore implements ReceiveJournal {
                     ) ORDER BY j.queue_number LIMIT 1
                     """, JOB_MAPPER, now);
         } else {
-            candidates = jdbc.query("SELECT j.* FROM delivery_job j JOIN inbox_message i ON i.id=j.message_id WHERE j.channel='HTTP' AND i.processing_state='READY' AND ((j.status IN ('QUEUED','RETRY') AND j.next_attempt_at<=?) OR (j.status='PROCESSING' AND j.locked_until<?)) ORDER BY j.next_attempt_at,j.queue_number LIMIT 1",
+            candidates = jdbc.query("SELECT j.* FROM delivery_job j JOIN inbox_message i ON i.id=j.message_id WHERE j.channel='HTTP' AND i.processing_state='READY' AND i.relational_state='READY' AND ((j.status IN ('QUEUED','RETRY') AND j.next_attempt_at<=?) OR (j.status='PROCESSING' AND j.locked_until<?)) ORDER BY j.next_attempt_at,j.queue_number LIMIT 1",
                     JOB_MAPPER, now, now);
         }
         if (candidates.isEmpty()) return Optional.empty();
         Job job = candidates.getFirst();
         if (channel == Channel.HTTP) {
             // Same lock order as processing/reprocessing: inbox first, then delivery job.
-            String state = jdbc.queryForObject("SELECT processing_state FROM inbox_message WHERE id=? FOR UPDATE", String.class, job.messageId());
-            if (!"READY".equals(state)) return Optional.empty();
+            String[] states = jdbc.queryForObject("SELECT processing_state,relational_state FROM inbox_message WHERE id=? FOR UPDATE",
+                    (rs, row) -> new String[] {rs.getString(1), rs.getString(2)}, job.messageId());
+            if (!"READY".equals(states[0]) || !"READY".equals(states[1]))
+                return Optional.empty();
         }
         if (job.attempts() >= properties.queue().maxAttempts()) {
             jdbc.update("UPDATE delivery_job SET status='REVIEW', locked_until=NULL, claim_token=NULL, updated_at=?, last_error='Maximum delivery attempts reached' WHERE id=?", now, job.id().toString());

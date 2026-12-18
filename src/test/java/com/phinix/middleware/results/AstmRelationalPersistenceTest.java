@@ -24,6 +24,7 @@ class AstmRelationalPersistenceTest {
                         "--middleware.audit.enabled=false", "--spring.main.banner-mode=off", "--logging.level.root=OFF")) {
             QueueStore queue = application.getBean(QueueStore.class);
             ResultProcessingWorker worker = application.getBean(ResultProcessingWorker.class);
+            RelationalResultReader reader = application.getBean(RelationalResultReader.class);
             JdbcTemplate jdbc = application.getBean(JdbcTemplate.class);
 
             String raw = TestSettings.result("REL-ACC")
@@ -52,12 +53,19 @@ class AstmRelationalPersistenceTest {
                     """, String.class)).isEqualTo("<=4");
             assertThat(jdbc.queryForObject("SELECT comment_text FROM astm_comment WHERE message_id=?", String.class, resultId.toString()))
                     .isEqualTo("Review retained comment");
+            assertThat(reader.read(queue.inbox(resultId)).patients().getFirst().orders().getFirst()
+                    .results().getFirst().value()).isEqualTo("<=4");
+            jdbc.update("UPDATE astm_result SET result_value='8' WHERE message_id=?", resultId.toString());
+            assertThat(reader.read(queue.inbox(resultId)).patients().getFirst().orders().getFirst()
+                    .results().getFirst().value()).isEqualTo("8");
+            jdbc.update("UPDATE astm_result SET result_value='<=4' WHERE message_id=?", resultId.toString());
 
             String queryRaw = "H|\\^&|||BD EpiCenter\rQ|1|^REL-ACC|||R\rL|1|N\r";
             UUID queryId = append(queue, queryRaw);
             assertThat(worker.processOne()).isTrue();
             assertThat(jdbc.queryForObject("SELECT starting_accession FROM astm_query WHERE message_id=?", String.class, queryId.toString()))
                     .isEqualTo("REL-ACC");
+            assertThat(reader.read(queue.inbox(queryId)).queries().getFirst().accession()).isEqualTo("REL-ACC");
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM astm_patient WHERE message_id=?", Integer.class, queryId.toString()))
                     .isZero();
 

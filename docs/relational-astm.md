@@ -18,6 +18,8 @@ When an ASTM frame completes a message, `QueueStore.append` saves the raw messag
 
 On startup after V3, previously parsed `READY` inbox messages have `relational_state=PENDING`. The worker projects them from retained raw ASTM without replaying their HTTP jobs. Manual HTTP job reprocessing removes the prior relational rows and rebuilds them with the current field map. Check `relational_state` and `relational_error` in `GET /api/v1/results/{eventId}`. Use `GET /api/v1/results/{eventId}/relations` to inspect the linked rows.
 
+For a new HTTP delivery, the worker reads mapped patient/order/result/comment/query values from these relational tables. It uses `inbox_message.parsed_json` for the ASTM header and complete original record list, and `inbox_message.raw_astm` for the original message included in the envelope. The worker saves the exact generated HTTP JSON to `delivery_job.payload_json` before posting it. Retries reuse that saved body, including jobs whose body was prepared by an earlier application version; this keeps retries identical for CMS deduplication. A message must have both `processing_state=READY` and `relational_state=READY` to be claimed for HTTP delivery.
+
 Example MySQL queries:
 
 ```sql
