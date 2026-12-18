@@ -92,6 +92,7 @@ This test creates/removes only its own `epicenter_test_<UUID>` schema. Optional 
 | POST | `/api/v1/orders` | Queue an order or a positive query reply |
 | GET | `/api/v1/orders/{orderId}` | Inspect stored JSON, generated ASTM and delivery state |
 | GET | `/api/v1/results/{eventId}` | Inspect a received raw message and its delivery job |
+| GET | `/api/v1/results/{eventId}/relations` | Inspect linked ASTM patient, order, result, comment and query rows |
 | GET | `/api/v1/jobs?channel=HTTP&limit=50` | Inspect HTTP jobs (`SERIAL` for orders) |
 | GET | `/api/v1/jobs/{jobId}/attempts` | Inspect attempt history |
 | GET | `/api/v1/jobs/{jobId}/payload` | Inspect the persisted exact HTTP body or generated ASTM text |
@@ -104,6 +105,8 @@ This test creates/removes only its own `epicenter_test_<UUID>` schema. Optional 
 See [HTTP contracts and examples](docs/http-api.md) and [examples/order.json](examples/order.json).
 
 For the complete queue, serial ACK, result parsing, and CMS delivery path, see [order and result flow](docs/flow-walkthrough.md).
+
+Received ASTM messages also populate [relational patient/order/result tables](docs/relational-astm.md) in MySQL, linked by message ID and parent row IDs.
 
 To test with the CMS `SampleOrder.json` format, use the [separate portal simulator API](simulator/README.md). It requires verified Phoenix test-code mappings before forwarding an order.
 

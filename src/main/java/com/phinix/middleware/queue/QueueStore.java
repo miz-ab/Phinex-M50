@@ -7,6 +7,7 @@ import com.phinix.middleware.audit.MessageAuditEvent.Stage;
 import com.phinix.middleware.config.MiddlewareProperties;
 import com.phinix.middleware.shared.ApiFailure;
 import com.phinix.middleware.shared.Hashing;
+import com.phinix.middleware.results.AstmRelationalStore;
 import jakarta.annotation.PostConstruct;
 import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.http.HttpStatus;
@@ -31,8 +32,11 @@ public class QueueStore implements ReceiveJournal {
     private final MiddlewareProperties properties;
     private final DatabaseInstanceGuard instanceGuard;
     private final ApplicationEventPublisher events;
-    public QueueStore(JdbcTemplate jdbc, MiddlewareProperties properties, DatabaseInstanceGuard instanceGuard, ApplicationEventPublisher events) {
+    private final AstmRelationalStore relational;
+    public QueueStore(JdbcTemplate jdbc, MiddlewareProperties properties, DatabaseInstanceGuard instanceGuard,
+                      ApplicationEventPublisher events, AstmRelationalStore relational) {
         this.jdbc = jdbc; this.properties = properties; this.instanceGuard = instanceGuard; this.events = events;
+        this.relational = relational;
     }
 
     @PostConstruct
@@ -121,13 +125,29 @@ public class QueueStore implements ReceiveJournal {
         Inbox incoming = pending.getFirst();
         ProcessedMessage processed = transform.apply(incoming);
         boolean valid = processed.error() == null;
-        jdbc.update("UPDATE inbox_message SET processing_state=?,kind=?,parsed_json=?,processing_error=?,processed_at=? WHERE id=?",
-                valid ? "READY" : "REVIEW", processed.kind(), processed.parsedJson(), limit(processed.error(), 512), now(), incoming.id().toString());
+        jdbc.update("UPDATE inbox_message SET processing_state=?,kind=?,parsed_json=?,processing_error=?,processed_at=?,relational_state=?,relational_error=?,relational_at=? WHERE id=?",
+                valid ? "READY" : "REVIEW", processed.kind(), processed.parsedJson(), limit(processed.error(), 512), now(),
+                valid ? "READY" : "REVIEW", valid ? null : limit(processed.error(), 512), valid ? now() : null,
+                incoming.id().toString());
         if (!valid) {
             // Already delivered legacy messages must never be automatically replayed or relabelled.
             jdbc.update("UPDATE delivery_job SET status='REVIEW',last_error=?,updated_at=? WHERE channel='HTTP' AND message_id=? AND status IN ('QUEUED','RETRY')",
                     limit(processed.error(), 512), now(), incoming.id().toString());
         }
+        return true;
+    }
+
+    /** Backfills messages parsed before the relational tables existed, without replaying HTTP. */
+    @Transactional
+    public boolean projectNextInbox(Function<Inbox, String> projector) {
+        instanceGuard.assertOwned();
+        var pending = jdbc.query("SELECT * FROM inbox_message WHERE processing_state='READY' AND relational_state='PENDING' ORDER BY received_at,id LIMIT 1 FOR UPDATE SKIP LOCKED", INBOX_MAPPER);
+        if (pending.isEmpty()) return false;
+        Inbox incoming = pending.getFirst();
+        String error = projector.apply(incoming);
+        jdbc.update("UPDATE inbox_message SET relational_state=?,relational_error=?,relational_at=? WHERE id=?",
+                error == null ? "READY" : "REVIEW", limit(error, 512), error == null ? now() : null,
+                incoming.id().toString());
         return true;
     }
 
@@ -230,7 +250,8 @@ public class QueueStore implements ReceiveJournal {
                 now(), now(), id.toString(), current.status().name());
         if (updated != 1) throw new ApiFailure(HttpStatus.CONFLICT, "Job state changed while requesting replay");
         if (current.channel() == Channel.HTTP) {
-            jdbc.update("UPDATE inbox_message SET processing_state='PENDING',parsed_json=NULL,processing_error=NULL,processed_at=NULL WHERE id=?", current.messageId());
+            relational.delete(UUID.fromString(current.messageId()));
+            jdbc.update("UPDATE inbox_message SET processing_state='PENDING',parsed_json=NULL,processing_error=NULL,processed_at=NULL,relational_state='PENDING',relational_error=NULL,relational_at=NULL WHERE id=?", current.messageId());
             jdbc.update("UPDATE delivery_job SET payload_json=NULL WHERE id=?", id.toString());
         }
         var audit = MessageAuditEvent.jobDetails(current);
@@ -264,6 +285,6 @@ public class QueueStore implements ReceiveJournal {
     private static LocalDateTime at(Instant value) { return LocalDateTime.ofInstant(value, ZoneOffset.UTC).truncatedTo(java.time.temporal.ChronoUnit.MICROS); }
     private static Instant instant(ResultSet rs, String column) throws SQLException { var value = rs.getObject(column, LocalDateTime.class); return value == null ? null : value.toInstant(ZoneOffset.UTC); }
     private static final RowMapper<Job> JOB_MAPPER = (rs, row) -> new Job(UUID.fromString(rs.getString("id")), Channel.valueOf(rs.getString("channel")), rs.getString("message_id"), Status.valueOf(rs.getString("status")), rs.getInt("attempts"), instant(rs,"next_attempt_at"), rs.getString("last_error"), instant(rs,"created_at"), instant(rs,"updated_at"), rs.getString("claim_token") == null ? null : UUID.fromString(rs.getString("claim_token")));
-    private static final RowMapper<Inbox> INBOX_MAPPER = (rs, row) -> new Inbox(UUID.fromString(rs.getString("id")), rs.getString("instrument_id"), rs.getString("raw_astm"), instant(rs,"received_at"), rs.getString("kind"), rs.getString("response_order_id"), ProcessingState.valueOf(rs.getString("processing_state")), rs.getString("parsed_json"), rs.getString("processing_error"), instant(rs,"processed_at"));
+    private static final RowMapper<Inbox> INBOX_MAPPER = (rs, row) -> new Inbox(UUID.fromString(rs.getString("id")), rs.getString("instrument_id"), rs.getString("raw_astm"), instant(rs,"received_at"), rs.getString("kind"), rs.getString("response_order_id"), ProcessingState.valueOf(rs.getString("processing_state")), rs.getString("parsed_json"), rs.getString("processing_error"), instant(rs,"processed_at"), ProcessingState.valueOf(rs.getString("relational_state")), rs.getString("relational_error"), instant(rs,"relational_at"));
     private static final RowMapper<Order> ORDER_MAPPER = (rs, row) -> new Order(rs.getString("id"), rs.getString("fingerprint"), rs.getString("request_json"), rs.getString("raw_astm"), rs.getString("accession"), rs.getString("query_id") == null ? null : UUID.fromString(rs.getString("query_id")), instant(rs,"created_at"));
 }

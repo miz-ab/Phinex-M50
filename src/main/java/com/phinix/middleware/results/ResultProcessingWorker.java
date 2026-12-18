@@ -21,14 +21,16 @@ public class ResultProcessingWorker {
     private final EpicenterMessageParser parser;
     private final JsonMapper json;
     private final ApplicationEventPublisher events;
+    private final AstmRelationalStore relational;
 
-    public ResultProcessingWorker(QueueStore store, EpicenterMessageParser parser, JsonMapper json, ApplicationEventPublisher events) {
-        this.store = store; this.parser = parser; this.json = json; this.events = events;
+    public ResultProcessingWorker(QueueStore store, EpicenterMessageParser parser, JsonMapper json,
+                                  ApplicationEventPublisher events, AstmRelationalStore relational) {
+        this.store = store; this.parser = parser; this.json = json; this.events = events; this.relational = relational;
     }
 
     @Scheduled(fixedDelayString = "${middleware.processing.poll-millis:250}")
     public void poll() {
-        try { processOne(); }
+        try { if (!processOne()) projectOne(); }
         catch (RuntimeException failure) { log.error("Local ASTM processing failed; raw message retained for retry ({})", failure.getClass().getSimpleName()); }
     }
 
@@ -44,8 +46,21 @@ public class ResultProcessingWorker {
             boolean hasResults = parsed.patients().stream().flatMap(p -> p.orders().stream()).anyMatch(o -> !o.results().isEmpty());
             String kind = parsed.queries().isEmpty() ? (hasResults ? "RESULT" : "CONTROL") : (hasResults ? "MIXED" : "QUERY");
             String persisted = json.writeValueAsString(parsed);
+            relational.replace(incoming.id(), parsed);
             events.publishEvent(new MessageAuditEvent(Stage.JSON_TRANSFORMED, incoming.id().toString(), Map.of("kind", kind, "transformed", parsed)));
             return new ProcessedMessage(kind, persisted, null);
+        });
+    }
+
+    public boolean projectOne() {
+        return store.projectNextInbox(incoming -> {
+            try {
+                // Reparse retained raw data so legacy rows use the installed field map.
+                relational.replace(incoming.id(), parser.parse(incoming.rawAstm()));
+                return null;
+            } catch (IllegalArgumentException invalid) {
+                return "Relational ASTM projection failed; inspect retained raw message and field mappings";
+            }
         });
     }
 }

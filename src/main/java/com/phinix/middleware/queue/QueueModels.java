@@ -12,7 +12,8 @@ public final class QueueModels {
                       Instant nextAttemptAt, String lastError, Instant createdAt, Instant updatedAt,
                       @com.fasterxml.jackson.annotation.JsonIgnore UUID claimToken) {}
     public record Inbox(UUID id, String instrumentId, String rawAstm, Instant receivedAt, String kind, String responseOrderId,
-                        ProcessingState processingState, String parsedJson, String processingError, Instant processedAt) {}
+                        ProcessingState processingState, String parsedJson, String processingError, Instant processedAt,
+                        ProcessingState relationalState, String relationalError, Instant relationalAt) {}
     public record ProcessedMessage(String kind, String parsedJson, String error) {}
     public record Order(String id, String fingerprint, String requestJson, String rawAstm, String accession,
                         UUID queryId, Instant createdAt) {}

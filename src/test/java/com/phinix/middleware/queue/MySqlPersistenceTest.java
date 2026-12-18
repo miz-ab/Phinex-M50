@@ -46,6 +46,12 @@ class MySqlPersistenceTest {
                     for (int i = 0; i < frames.size(); i++)
                         store.append(session, i + 1, codec.decode(frames.get(i), 240), i == frames.size() - 1 ? raw : null);
                     first.getBean(ResultProcessingWorker.class).processOne();
+                    assertThat(first.getBean(JdbcTemplate.class).queryForObject("""
+                            SELECT COUNT(*) FROM astm_result r
+                            JOIN astm_order o ON o.id=r.order_row_id
+                            JOIN astm_patient p ON p.id=o.patient_row_id
+                            WHERE o.accession='MYSQL-TIME' AND p.patient_id='PAT123'
+                            """, Integer.class)).isEqualTo(1);
                     Job claim = store.claim(Channel.HTTP).orElseThrow();
                     httpJob = claim.id();
                     assertThat(claim.createdAt()).isBetween(before, Instant.now().plusSeconds(1));
