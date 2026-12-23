@@ -1,0 +1,4 @@
+ALTER TABLE portal_order
+  ADD COLUMN review_reason VARCHAR(512),
+  ADD COLUMN test_order BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN transmission_enabled BOOLEAN NOT NULL DEFAULT FALSE;

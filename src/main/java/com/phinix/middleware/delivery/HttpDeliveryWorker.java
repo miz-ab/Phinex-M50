@@ -46,6 +46,10 @@ public class HttpDeliveryWorker {
         try {
             Inbox incoming = store.inbox(UUID.fromString(job.messageId()));
             String kind = incoming.kind();
+            if ("QUERY".equals(kind) && blank(properties.delivery().queriesUrl())) {
+                store.handledLocally(job);
+                return;
+            }
             payload = store.httpPayload(job.id()).orElseGet(() -> {
                 ResultMessage mapped = relational.read(incoming);
                 return json.writeValueAsString(new ResultEnvelope(1, incoming.id(), incoming.instrumentId(), kind,
@@ -53,8 +57,7 @@ public class HttpDeliveryWorker {
             });
             // Keep the exact outgoing body even if the process stops during the network call.
             store.prepareHttpPayload(job, payload);
-            String url = "QUERY".equals(kind) && !blank(properties.delivery().queriesUrl())
-                    ? properties.delivery().queriesUrl() : properties.delivery().resultsUrl();
+            String url = "QUERY".equals(kind) ? properties.delivery().queriesUrl() : properties.delivery().resultsUrl();
             if (blank(url)) { store.fail(job, false, "No HTTP destination configured for this message kind", payload); return; }
             var request = HttpRequest.newBuilder(URI.create(url)).timeout(properties.delivery().requestTimeout())
                     .header("Content-Type", "application/json").header("Accept", "application/json")

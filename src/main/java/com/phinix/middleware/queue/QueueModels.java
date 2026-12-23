@@ -6,7 +6,7 @@ import java.util.UUID;
 public final class QueueModels {
     private QueueModels() {}
     public enum Channel { HTTP, SERIAL }
-    public enum Status { QUEUED, PROCESSING, RETRY, DELIVERED, TRANSPORT_ACKNOWLEDGED, REVIEW }
+    public enum Status { QUEUED, PROCESSING, RETRY, DELIVERED, HANDLED_LOCALLY, TRANSPORT_ACKNOWLEDGED, REVIEW }
     public enum ProcessingState { PENDING, READY, REVIEW }
     public record Job(UUID id, Channel channel, String messageId, Status status, int attempts,
                       Instant nextAttemptAt, String lastError, Instant createdAt, Instant updatedAt,

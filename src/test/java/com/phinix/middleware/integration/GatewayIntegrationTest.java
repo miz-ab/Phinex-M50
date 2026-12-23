@@ -63,6 +63,7 @@ class GatewayIntegrationTest {
     }
     @DynamicPropertySource static void properties(DynamicPropertyRegistry registry) {
         registry.add("middleware.delivery.results-url", () -> "http://127.0.0.1:" + DOWNSTREAM.getAddress().getPort() + "/results");
+        registry.add("middleware.delivery.queries-url", () -> "http://127.0.0.1:" + DOWNSTREAM.getAddress().getPort() + "/results");
     }
     @AfterAll static void stopDownstream() { DOWNSTREAM.stop(0); }
 
@@ -207,6 +208,36 @@ class GatewayIntegrationTest {
             assertThat(entries.stream().filter(e -> e.path("stage").asString().equals("ASTM_RECEIVED")).findFirst().orElseThrow()
                     .path("details").path("rawAstm").asString()).isEqualTo(raw);
         });
+    }
+
+    @Test @org.junit.jupiter.api.Order(7)
+    void portalOrderApiPersistsFullJsonWithoutSendingAnUnmappedTest() throws Exception {
+        String id = "22222222-2222-4222-8222-222222222222";
+        String body = """
+                {"visitInfo":{"uuid":"%s","webSampleId":"PORTAL-API-ACC"},
+                 "patientInfo":{"webPatientId":"PORTAL-PAT","webFirstName":"Test","webSampleId":"PORTAL-API-ACC"},
+                 "panelArray":[{"test_id":"UNMAPPED-MICRO","webSampleId":"PORTAL-API-ACC","webPanelName":"Test culture"}]}
+                """.formatted(id);
+        var accepted = post("/api/v1/portal-orders", body, true);
+        assertThat(accepted.statusCode()).isEqualTo(202);
+        assertThat(accepted.body()).contains("PENDING_MAPPING", "UNMAPPED-MICRO");
+        assertThat(post("/api/v1/portal-orders", body, true).statusCode()).isEqualTo(200);
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + environment.getProperty("local.server.port")
+                + "/api/v1/portal-orders/" + id)).header("X-API-Key", "test-key").GET().build();
+        assertThat(client.send(request, HttpResponse.BodyHandlers.ofString()).body())
+                .contains("PORTAL-API-ACC", "PENDING_MAPPING", "\"orderProcessed\":false");
+        String fakeBody = body.replace(id, "33333333-3333-4333-8333-333333333334")
+                .replace("PORTAL-API-ACC", "PORTAL-TEST-ACC");
+        var testOrder = post("/api/v1/portal-orders/test", fakeBody, true);
+        assertThat(testOrder.statusCode()).isEqualTo(202);
+        assertThat(testOrder.body()).contains("\"testOrder\":true", "\"transmissionEnabled\":false");
+        var prematureEnable = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + environment.getProperty("local.server.port")
+                + "/api/v1/portal-orders/33333333-3333-4333-8333-333333333334/test-transmission"))
+                .header("X-API-Key", "test-key").header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString("{\"enabled\":true,\"confirmAccession\":\"PORTAL-TEST-ACC\"}"))
+                .build();
+        assertThat(client.send(prematureEnable, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(409);
+        assertThat(store.jobs(Channel.SERIAL, 100)).noneMatch(j -> j.messageId().startsWith("PORTAL-"));
     }
 
     private void upload(String raw) throws Exception {

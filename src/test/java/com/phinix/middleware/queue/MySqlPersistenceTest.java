@@ -5,6 +5,7 @@ import com.phinix.middleware.TestSettings;
 import com.phinix.middleware.astm.AstmFrameCodec;
 import com.phinix.middleware.queue.QueueModels.*;
 import com.phinix.middleware.results.ResultProcessingWorker;
+import com.phinix.middleware.portal.PortalOrderService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.boot.WebApplicationType;
@@ -15,6 +16,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.sql.*;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.Map;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.*;
 
@@ -77,6 +80,41 @@ class MySqlPersistenceTest {
                     Job next = store.claim(Channel.HTTP).orElseThrow();
                     store.succeed(next, "{}");
                     assertThat(store.job(httpJob).status()).isEqualTo(Status.DELIVERED);
+                    var portal = restarted.getBean(PortalOrderService.class);
+                    String portalId = UUID.randomUUID().toString();
+                    String cmsTestId = "CMS-MICRO-TEST";
+                    var payload = Map.<String,Object>of(
+                            "visitInfo", Map.of("uuid", portalId, "webSampleId", "MYSQL-PORTAL"),
+                            "patientInfo", Map.of("webPatientId", "PAT-PORTAL", "webFirstName", "Test", "webSampleId", "MYSQL-PORTAL"),
+                            "panelArray", List.of(Map.of("test_id", cmsTestId, "webSampleId", "MYSQL-PORTAL")));
+                    assertThat(portal.accept(payload).status()).isEqualTo("PENDING_MAPPING");
+                    portal.configure(cmsTestId, new PortalOrderService.Mapping(cmsTestId, "TESTCODE", "FLUID", null));
+                    assertThat(portal.receipt(portalId, false).status()).isEqualTo("READY");
+                    String queryRaw = "H|\\^&|||BD EpiCenter\rQ|1|^MYSQL-PORTAL\rL|1|N\r";
+                    var querySession = store.begin();
+                    var queryCodec = new AstmFrameCodec();
+                    store.append(querySession, 1, queryCodec.decode(queryCodec.encode(1, queryRaw, true), 240), queryRaw);
+                    store.end(querySession, true, null);
+                    assertThat(restarted.getBean(ResultProcessingWorker.class).processOne()).isTrue();
+                    assertThat(portal.respondOne()).isTrue();
+                    String queryId = restarted.getBean(JdbcTemplate.class).queryForObject(
+                            "SELECT id FROM inbox_message WHERE raw_astm=?", String.class, queryRaw);
+                    assertThat(store.order(store.inbox(UUID.fromString(queryId)).responseOrderId()).rawAstm())
+                            .contains("MYSQL-PORTAL", "TESTCODE", "L|1|F\r");
+                    String testOrderId = UUID.randomUUID().toString();
+                    var testPayload = Map.<String,Object>of(
+                            "visitInfo", Map.of("uuid", testOrderId, "webSampleId", "MYSQL-TEST"),
+                            "patientInfo", Map.of("webPatientId", "TEST-PAT", "webFirstName", "TEST", "webSampleId", "MYSQL-TEST"),
+                            "panelArray", List.of(Map.of("test_id", cmsTestId, "webSampleId", "MYSQL-TEST")));
+                    assertThat(portal.acceptTest(testPayload).transmissionEnabled()).isFalse();
+                    String testQuery = "H|\\^&|||BD EpiCenter\rQ|1|^MYSQL-TEST\rL|1|N\r";
+                    var testSession = store.begin();
+                    store.append(testSession, 1, queryCodec.decode(queryCodec.encode(1, testQuery, true), 240), testQuery);
+                    store.end(testSession, true, null);
+                    assertThat(restarted.getBean(ResultProcessingWorker.class).processOne()).isTrue();
+                    assertThat(portal.respondOne()).isFalse();
+                    assertThat(portal.setTestTransmission(testOrderId, "MYSQL-TEST", true).transmissionEnabled()).isTrue();
+                    assertThat(portal.respondOne()).isTrue();
                 }
             } finally {
                 if (created && schema.matches("epicenter_test_[0-9a-f]{32}")) {

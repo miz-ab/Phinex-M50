@@ -61,7 +61,7 @@ The source configuration is [application.properties](src/main/resources/applicat
 | `SERIAL_ENABLED` | `true`; set to `false` for offline inspection |
 | `SERIAL_PORT` | `COM1`, the connected adapter detected on this PC; override on other PCs |
 | `RESULTS_URL` | Empty; completed messages remain queued until configured |
-| `QUERIES_URL` | Optional separate URL for Q messages; otherwise uses `RESULTS_URL` |
+| `QUERIES_URL` | Optional URL for Q messages; when blank, queries are handled locally |
 | `DOWNSTREAM_BEARER_TOKEN` | Optional outgoing HTTP bearer token |
 | `INSTRUMENT_ID` | `EPICENTER-01`; retain a stable ID for this source |
 | `SOURCE_TIMEZONE` | `Africa/Nairobi`; source timestamps remain original local strings |
@@ -90,6 +90,11 @@ This test creates/removes only its own `epicenter_test_<UUID>` schema. Optional 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
 | POST | `/api/v1/orders` | Queue an order or a positive query reply |
+| POST | `/api/v1/portal-orders` | Save a full client portal order for exact-accession LIS queries |
+| POST | `/api/v1/portal-orders/test` | Save an isolated test order; serial transmission stays disabled |
+| GET | `/api/v1/portal-orders/{visitUuid}` | Inspect intake status, processed flag and missing mappings |
+| PUT | `/api/v1/portal-orders/{visitUuid}/test-transmission` | Explicitly enable or disable one mapped test order |
+| PUT | `/api/v1/portal-test-mappings/{cmsTestId}` | Register a verified EpiCenter test and specimen code |
 | GET | `/api/v1/orders/{orderId}` | Inspect stored JSON, generated ASTM and delivery state |
 | GET | `/api/v1/results/{eventId}` | Inspect a received raw message and its delivery job |
 | GET | `/api/v1/results/{eventId}/relations` | Inspect linked ASTM patient, order, result, comment and query rows |
@@ -108,9 +113,11 @@ For the complete queue, serial ACK, result parsing, and CMS delivery path, see [
 
 Received ASTM messages also populate [relational patient/order/result tables](docs/relational-astm.md) in MySQL, linked by message ID and parent row IDs. New CMS HTTP payloads read their mapped patient, order, and result values from these tables.
 
-To test with the CMS `SampleOrder.json` format, use the [separate portal simulator API](simulator/README.md). It requires verified Phoenix test-code mappings before forwarding an order.
+The production [portal order query workflow](docs/portal-orders.md) accepts the full CMS JSON, stores relational patient/panel rows, and answers exact accession queries when all test mappings are verified. The [separate simulator API](simulator/README.md) remains available for isolated tests.
 
-Full message tracing is available in `logs/messages.jsonl`: raw EpiCenter ASTM, transformed result JSON, the exact outgoing HTTP body, each response/retry, incoming orders and generated outbound ASTM. Operational messages go to `logs/application.log`. See [message logging and correlation](docs/message-logging.md) for stages, retention, configuration and inspection commands.
+Ten synthetic portal orders have been [seeded for local query testing](docs/test-portal-orders.md). They remain isolated until a verified test mapping exists and each order is explicitly enabled.
+
+Full message tracing is available in `logs/messages.jsonl` and the separate `logs/workflow.jsonl`: raw EpiCenter ASTM, transformed result JSON, the exact outgoing HTTP body, each response/retry, incoming orders and generated outbound ASTM. Operational messages go to `logs/application.log`. See [message logging and correlation](docs/message-logging.md) for stages, retention, configuration and inspection commands.
 
 ## Folder structure
 
@@ -121,6 +128,7 @@ src/main/java/com/phinix/middleware/
   serial/       jSerialComm transport and reconnecting single-owner actor
   results/      EpiCenter message parser, structured result models, inspection API
   orders/       JSON order contract, ASTM encoder, idempotent acceptance API
+  portal/       Full CMS intake, verified code mappings, automatic accession query replies
   queries/      Explicit negative query reply API
   delivery/     JSON envelope and HTTP delivery worker
   queue/        Persistent inbox/outbox, frame journal, attempts, replay API

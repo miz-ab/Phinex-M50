@@ -37,8 +37,23 @@
         </rollingPolicy>
     </appender>
 
+    <appender name="WORKFLOW_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_DIRECTORY}/workflow.jsonl</file>
+        <encoder>
+            <charset>UTF-8</charset>
+            <pattern>%msg%n</pattern>
+        </encoder>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_DIRECTORY}/archive/workflow.%d{yyyy-MM-dd}.%i.jsonl.gz</fileNamePattern>
+            <maxFileSize>${AUDIT_MAX_FILE_SIZE}</maxFileSize>
+            <maxHistory>${AUDIT_MAX_HISTORY}</maxHistory>
+            <totalSizeCap>${AUDIT_TOTAL_SIZE_CAP}</totalSizeCap>
+        </rollingPolicy>
+    </appender>
+
     <logger name="MESSAGE_AUDIT" level="INFO" additivity="false">
         <appender-ref ref="MESSAGE_FILE"/>
+        <appender-ref ref="WORKFLOW_FILE"/>
     </logger>
     <root level="${ROOT_LEVEL}">
         <appender-ref ref="CONSOLE"/>

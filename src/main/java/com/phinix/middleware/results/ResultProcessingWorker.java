@@ -4,6 +4,7 @@ import com.phinix.middleware.audit.MessageAuditEvent;
 import com.phinix.middleware.audit.MessageAuditEvent.Stage;
 import com.phinix.middleware.queue.QueueModels.ProcessedMessage;
 import com.phinix.middleware.queue.QueueStore;
+import com.phinix.middleware.portal.PortalOrderService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -22,10 +23,13 @@ public class ResultProcessingWorker {
     private final JsonMapper json;
     private final ApplicationEventPublisher events;
     private final AstmRelationalStore relational;
+    private final PortalOrderService portal;
 
     public ResultProcessingWorker(QueueStore store, EpicenterMessageParser parser, JsonMapper json,
-                                  ApplicationEventPublisher events, AstmRelationalStore relational) {
-        this.store = store; this.parser = parser; this.json = json; this.events = events; this.relational = relational;
+                                  ApplicationEventPublisher events, AstmRelationalStore relational,
+                                  PortalOrderService portal) {
+        this.store = store; this.parser = parser; this.json = json; this.events = events;
+        this.relational = relational; this.portal = portal;
     }
 
     @Scheduled(fixedDelayString = "${middleware.processing.poll-millis:250}")
@@ -47,6 +51,12 @@ public class ResultProcessingWorker {
             String kind = parsed.queries().isEmpty() ? (hasResults ? "RESULT" : "CONTROL") : (hasResults ? "MIXED" : "QUERY");
             String persisted = json.writeValueAsString(parsed);
             relational.replace(incoming.id(), parsed);
+            for (var query : parsed.queries()) {
+                var lookup = portal.lookup(query.accession());
+                events.publishEvent(new MessageAuditEvent(Stage.PORTAL_QUERY_RECEIVED, incoming.id().toString(),
+                        Map.of("accession", query.accession(), "portalOrderId", lookup.portalOrderId(),
+                                "lookupStatus", lookup.status(), "eligible", lookup.eligible())));
+            }
             events.publishEvent(new MessageAuditEvent(Stage.JSON_TRANSFORMED, incoming.id().toString(), Map.of("kind", kind, "transformed", parsed)));
             return new ProcessedMessage(kind, persisted, null);
         });

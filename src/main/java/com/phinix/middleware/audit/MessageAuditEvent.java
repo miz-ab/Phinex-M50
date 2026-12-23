@@ -15,6 +15,12 @@ public record MessageAuditEvent(Stage stage, String messageId, Map<String, Objec
         HTTP_SEND_FAILED,
         ORDER_JSON_RECEIVED,
         ORDER_ASTM_GENERATED,
+        PORTAL_ORDER_STORED,
+        PORTAL_ORDER_DUPLICATE,
+        PORTAL_MAPPING_VERIFIED,
+        PORTAL_QUERY_RECEIVED,
+        PORTAL_QUERY_MATCHED,
+        PORTAL_TEST_TRANSMISSION_CHANGED,
         ASTM_SEND_ATTEMPT,
         DELIVERY_STATE_CHANGED,
         JOB_REQUEUED

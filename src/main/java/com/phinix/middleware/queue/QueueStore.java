@@ -214,6 +214,12 @@ public class QueueStore implements ReceiveJournal {
     }
 
     @Transactional
+    public void handledLocally(Job job) {
+        if (job.channel() != Channel.HTTP) throw new IllegalArgumentException("Only HTTP query jobs can be handled locally");
+        finish(job, Status.HANDLED_LOCALLY, null, null, Instant.now());
+    }
+
+    @Transactional
     public void fail(Job job, boolean permanent, String error, String payload) {
         boolean exhausted = job.attempts() >= properties.queue().maxAttempts();
         long factor = 1L << Math.min(20, Math.max(0, job.attempts() - 1));
@@ -229,6 +235,13 @@ public class QueueStore implements ReceiveJournal {
         if (updated != 1) throw new IllegalStateException("Delivery ownership changed");
         jdbc.update("UPDATE delivery_attempt SET finished_at=?,outcome=?,detail=? WHERE job_id=? AND attempt_number=? AND finished_at IS NULL",
                 now(), status.name(), limit(detail, 512), job.id().toString(), job.attempts());
+        if (job.channel() == Channel.SERIAL) {
+            jdbc.update("UPDATE portal_order_response SET status=?,acknowledged_at=? WHERE outbound_order_id=?",
+                    status.name(), status == Status.TRANSPORT_ACKNOWLEDGED ? now() : null, job.messageId());
+            if (status == Status.TRANSPORT_ACKNOWLEDGED)
+                jdbc.update("UPDATE portal_order SET order_processed=TRUE,status='ACKNOWLEDGED',updated_at=? WHERE id IN (SELECT portal_order_id FROM portal_order_response WHERE outbound_order_id=?)",
+                        now(), job.messageId());
+        }
         var audit = MessageAuditEvent.jobDetails(job);
         audit.put("status", status);
         audit.put("nextAttemptAt", next);
@@ -245,12 +258,14 @@ public class QueueStore implements ReceiveJournal {
             current = jdbc.queryForObject("SELECT * FROM delivery_job WHERE id=? FOR UPDATE", JOB_MAPPER, id.toString());
         }
         if (current.status() == Status.PROCESSING) throw new ApiFailure(HttpStatus.CONFLICT, "A worker currently owns this message");
-        if ((current.status() == Status.DELIVERED || current.status() == Status.TRANSPORT_ACKNOWLEDGED) && !allowDuplicate)
+        if ((current.status() == Status.DELIVERED || current.status() == Status.HANDLED_LOCALLY || current.status() == Status.TRANSPORT_ACKNOWLEDGED) && !allowDuplicate)
             throw new ApiFailure(HttpStatus.CONFLICT, "Already delivered; allowDuplicate=true is required for intentional replay");
         // Attempt numbers restart for the new manual cycle; immutable attempt IDs/history remain.
         int updated = jdbc.update("UPDATE delivery_job SET status='QUEUED', attempts=0,next_attempt_at=?,locked_until=NULL,claim_token=NULL,last_error=NULL,updated_at=? WHERE id=? AND status=?",
                 now(), now(), id.toString(), current.status().name());
         if (updated != 1) throw new ApiFailure(HttpStatus.CONFLICT, "Job state changed while requesting replay");
+        if (current.channel() == Channel.SERIAL)
+            jdbc.update("UPDATE portal_order_response SET status='QUEUED',acknowledged_at=NULL WHERE outbound_order_id=?", current.messageId());
         if (current.channel() == Channel.HTTP) {
             relational.delete(UUID.fromString(current.messageId()));
             jdbc.update("UPDATE inbox_message SET processing_state='PENDING',parsed_json=NULL,processing_error=NULL,processed_at=NULL,relational_state='PENDING',relational_error=NULL,relational_at=NULL WHERE id=?", current.messageId());
