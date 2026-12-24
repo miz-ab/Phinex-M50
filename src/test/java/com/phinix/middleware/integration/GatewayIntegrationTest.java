@@ -14,6 +14,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.core.env.Environment;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -54,6 +55,7 @@ class GatewayIntegrationTest {
     private final AstmFrameCodec codec = new AstmFrameCodec();
     private final HttpClient client = HttpClient.newHttpClient();
     @Autowired QueueStore store;
+    @Autowired JdbcTemplate jdbc;
     @Autowired Environment environment;
     @Autowired JsonMapper json;
     @Autowired SerialSupervisor supervisor;
@@ -107,6 +109,49 @@ class GatewayIntegrationTest {
         assertThat(store.jobs(Channel.HTTP, 100).stream().filter(j -> store.inbox(UUID.fromString(j.messageId())).rawAstm().equals(raw)).count()).isEqualTo(1);
         await().atMost(Duration.ofSeconds(3)).untilAsserted(() -> assertThat(TestAuditLog.message(json, messageId))
                 .anyMatch(e -> e.path("stage").asString().equals("ASTM_RECEIVED") && e.path("details").path("duplicate").asBoolean()));
+    }
+
+    @Test @org.junit.jupiter.api.Order(6)
+    void retainsPreliminaryUploadsAndSendsOnlyTheCompleteFinalMessage() throws Exception {
+        String finalRaw = TestSettings.result("FINALITY-ACC").replace("C|1",
+                "R|2|^^^AST^^CIP|^>2^R^R^^NMIC/ID-485|||||F\rC|1");
+        String preliminaryRaw = finalRaw.replace("|||||F", "|||||P");
+        upload(preliminaryRaw);
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+            var preliminary = store.jobs(Channel.HTTP, 100).stream()
+                    .filter(j -> store.inbox(UUID.fromString(j.messageId())).rawAstm().equals(preliminaryRaw))
+                    .findFirst().orElseThrow();
+            assertThat(preliminary.status()).isEqualTo(Status.WITHHELD_PRELIMINARY);
+        });
+        var preliminary = store.jobs(Channel.HTTP, 100).stream()
+                .filter(j -> store.inbox(UUID.fromString(j.messageId())).rawAstm().equals(preliminaryRaw))
+                .findFirst().orElseThrow();
+        // Simulate an already parsed preliminary HTTP job left queued by the older release.
+        jdbc.update("UPDATE delivery_job SET status='QUEUED' WHERE id=?", preliminary.id().toString());
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+            assertThat(store.job(preliminary.id()).status()).isEqualTo(Status.WITHHELD_PRELIMINARY);
+            assertThat(store.job(preliminary.id()).attempts()).isEqualTo(1);
+        });
+        assertThat(HTTP_RECEIVED).noneMatch(r -> r.body().contains("FINALITY-ACC"));
+
+        String mixedRaw = finalRaw.replace("NMIC/ID-485|||||F", "NMIC/ID-485|||||P");
+        upload(mixedRaw);
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+            var mixed = store.jobs(Channel.HTTP, 100).stream()
+                    .filter(j -> store.inbox(UUID.fromString(j.messageId())).rawAstm().equals(mixedRaw))
+                    .findFirst().orElseThrow();
+            assertThat(mixed.status()).isEqualTo(Status.WITHHELD_PRELIMINARY);
+        });
+        assertThat(HTTP_RECEIVED).noneMatch(r -> r.body().contains("FINALITY-ACC"));
+
+        upload(finalRaw);
+        await().atMost(Duration.ofSeconds(8)).untilAsserted(() -> {
+            var completed = store.jobs(Channel.HTTP, 100).stream()
+                    .filter(j -> store.inbox(UUID.fromString(j.messageId())).rawAstm().equals(finalRaw))
+                    .findFirst().orElseThrow();
+            assertThat(completed.status()).isEqualTo(Status.DELIVERED);
+        });
+        assertThat(HTTP_RECEIVED.stream().filter(r -> r.body().contains("FINALITY-ACC"))).hasSize(1);
     }
 
     @Test @org.junit.jupiter.api.Order(2)

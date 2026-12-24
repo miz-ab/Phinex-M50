@@ -10,6 +10,7 @@ public record MessageAuditEvent(Stage stage, String messageId, Map<String, Objec
         ASTM_RECEIVED,
         JSON_TRANSFORMED,
         JSON_TRANSFORM_FAILED,
+        RESULT_WITHHELD_PRELIMINARY,
         HTTP_SEND_ATTEMPT,
         HTTP_RESPONSE,
         HTTP_SEND_FAILED,

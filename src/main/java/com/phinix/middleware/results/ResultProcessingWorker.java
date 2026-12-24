@@ -47,7 +47,7 @@ public class ResultProcessingWorker {
                 events.publishEvent(new MessageAuditEvent(Stage.JSON_TRANSFORM_FAILED, incoming.id().toString(), Map.of("error", error)));
                 return new ProcessedMessage(incoming.kind(), null, error);
             }
-            boolean hasResults = parsed.patients().stream().flatMap(p -> p.orders().stream()).anyMatch(o -> !o.results().isEmpty());
+            boolean hasResults = ResultFinality.hasResults(parsed);
             String kind = parsed.queries().isEmpty() ? (hasResults ? "RESULT" : "CONTROL") : (hasResults ? "MIXED" : "QUERY");
             String persisted = json.writeValueAsString(parsed);
             relational.replace(incoming.id(), parsed);
@@ -58,7 +58,8 @@ public class ResultProcessingWorker {
                                 "lookupStatus", lookup.status(), "eligible", lookup.eligible())));
             }
             events.publishEvent(new MessageAuditEvent(Stage.JSON_TRANSFORMED, incoming.id().toString(), Map.of("kind", kind, "transformed", parsed)));
-            return new ProcessedMessage(kind, persisted, null);
+            return new ProcessedMessage(kind, persisted, null,
+                    !hasResults || ResultFinality.allResultsFinal(parsed));
         });
     }
 

@@ -7,6 +7,7 @@ import com.phinix.middleware.queue.QueueModels.*;
 import com.phinix.middleware.queue.QueueStore;
 import com.phinix.middleware.results.ResultMessage;
 import com.phinix.middleware.results.RelationalResultReader;
+import com.phinix.middleware.results.ResultFinality;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -50,8 +51,13 @@ public class HttpDeliveryWorker {
                 store.handledLocally(job);
                 return;
             }
+            // Also protects preliminary messages parsed before this delivery rule was installed.
+            ResultMessage mapped = relational.read(incoming);
+            if (ResultFinality.hasResults(mapped) && !ResultFinality.allResultsFinal(mapped)) {
+                store.withholdPreliminary(job);
+                return;
+            }
             payload = store.httpPayload(job.id()).orElseGet(() -> {
-                ResultMessage mapped = relational.read(incoming);
                 return json.writeValueAsString(new ResultEnvelope(1, incoming.id(), incoming.instrumentId(), kind,
                         incoming.receivedAt(), properties.sourceZone().getId(), mapped, incoming.rawAstm()));
             });

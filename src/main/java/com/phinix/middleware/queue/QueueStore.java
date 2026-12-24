@@ -28,6 +28,7 @@ import static com.phinix.middleware.queue.QueueModels.*;
 @Repository
 @DependsOnDatabaseInitialization
 public class QueueStore implements ReceiveJournal {
+    private static final String PRELIMINARY_REASON = "Preliminary result retained; every result record must be F before CMS delivery";
     private final JdbcTemplate jdbc;
     private final MiddlewareProperties properties;
     private final DatabaseInstanceGuard instanceGuard;
@@ -133,6 +134,11 @@ public class QueueStore implements ReceiveJournal {
             // Already delivered legacy messages must never be automatically replayed or relabelled.
             jdbc.update("UPDATE delivery_job SET status='REVIEW',last_error=?,updated_at=? WHERE channel='HTTP' AND message_id=? AND status IN ('QUEUED','RETRY')",
                     limit(processed.error(), 512), now(), incoming.id().toString());
+        } else if (!processed.readyForHttp()) {
+            jdbc.update("UPDATE delivery_job SET status='WITHHELD_PRELIMINARY',last_error=?,updated_at=? WHERE channel='HTTP' AND message_id=? AND status IN ('QUEUED','RETRY')",
+                    PRELIMINARY_REASON, now(), incoming.id().toString());
+            events.publishEvent(new MessageAuditEvent(Stage.RESULT_WITHHELD_PRELIMINARY, incoming.id().toString(),
+                    Map.of("reason", PRELIMINARY_REASON)));
         }
         return true;
     }
@@ -217,6 +223,14 @@ public class QueueStore implements ReceiveJournal {
     public void handledLocally(Job job) {
         if (job.channel() != Channel.HTTP) throw new IllegalArgumentException("Only HTTP query jobs can be handled locally");
         finish(job, Status.HANDLED_LOCALLY, null, null, Instant.now());
+    }
+
+    @Transactional
+    public void withholdPreliminary(Job job) {
+        if (job.channel() != Channel.HTTP) throw new IllegalArgumentException("Only HTTP results can be withheld");
+        finish(job, Status.WITHHELD_PRELIMINARY, PRELIMINARY_REASON, null, Instant.now());
+        events.publishEvent(new MessageAuditEvent(Stage.RESULT_WITHHELD_PRELIMINARY, job.messageId(),
+                Map.of("reason", PRELIMINARY_REASON)));
     }
 
     @Transactional

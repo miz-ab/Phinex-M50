@@ -52,6 +52,8 @@ java -jar .\target\epicenter-middleware-0.1.0.jar
 
 `RESULTS_URL` can also be your CMS HTTPS URL. Do not send the same event independently to both unless the receiving workflow accounts for duplicate delivery.
 
+Result uploads are retained individually as complete `H` through `L` ASTM messages. A result message is sent to `RESULTS_URL` only when **every** `R` record has preliminary/final status `F`. Messages containing `P` or a missing status remain in MySQL with an HTTP job status of `WITHHELD_PRELIMINARY`; they are not sent to CMS. This also applies to previously queued preliminary messages when the HTTP worker claims them. A later final upload is a separate message and is delivered once its relational rows are ready. A changed final upload is treated as a correction and receives a distinct event ID, so CMS should use that ID for retry deduplication and the accession/isolate to update the clinical result. Already delivered historical requests cannot be recalled.
+
 ## Configuration
 
 The source configuration is [application.properties](src/main/resources/application.properties). Settings observed in the photos are **9600 baud, 8 data bits, no parity, 1 stop bit, packed frames**. EpiCenter's COM1 is the port on the EpiCenter computer. COM3 and COM4 previously detected on this development PC were Bluetooth ports.
